@@ -3,7 +3,7 @@ package db
 import (
 	"log"
 
-	"github.com/student-ankitpandit/url-shortner-go/cmd/internal/config"
+	"github.com/student-ankitpandit/url-shortner-go/internal/config"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
