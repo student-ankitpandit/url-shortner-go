@@ -1,4 +1,4 @@
-package db
+package redis
 
 import (
 	"context"
@@ -7,6 +7,8 @@ import (
 
 	"github.com/go-redis/redis/v8"
 )
+
+var RedisClient *redis.Client
 
 func ConnectRedis() {
 	redisClient := redis.NewClient(&redis.Options{

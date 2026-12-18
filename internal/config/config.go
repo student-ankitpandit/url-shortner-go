@@ -11,6 +11,7 @@ type Config struct {
 	Port      string
 	Env       string
 	DatabaseName string
+	KafkaAddress string
 }
 
 func LoadConfig() Config {
@@ -39,10 +40,16 @@ func LoadConfig() Config {
 		env = "development"
 	}
 
+	KafkaAddress := os.Getenv("KAFKA_ADDR")
+	if KafkaAddress == "" {
+		KafkaAddress = "loacalhost:9092"
+	}
+
 	return Config{
 		DatabaseURL: databaseURL,
 		Port:      port,
 		Env:       env,
 		DatabaseName: databaseName,
+		KafkaAddress: KafkaAddress,
 	}
 }
