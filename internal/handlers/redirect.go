@@ -15,5 +15,5 @@ func BenchmarkRedirectHandler(b testing.B) {
 
 	router := gin.New()
 
-	router.GET("/redirect/:shortcode", RedirectU)
+	router.GET("/redirect/:shortcode", RedirectUrl())
 }
