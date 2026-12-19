@@ -6,8 +6,23 @@ import (
 
 type User struct {
 	ID        string    `json:"id" bson:"_id,omitempty"`
-	Name      string    `json:"name" bson:"name"`
+	Username  string    `json:"username" bson:"username"`
 	Email     string    `json:"email" bson:"email"`
 	Password  string    `json:"-" bson:"password"`
+	AccessToken  string    `json:"access_token" bson:"access_token"`
+	RefreshToken string    `json:"refresh_token" bson:"refresh_token"`
 	CreatedAt time.Time `json:"created_at" bson:"created_at"`
+	URLs      []URL     `json:"urls" bson:"urls"`
+}
+
+type RegistrationUserDetails struct {
+	Username string `json:"username" validate:"required"`
+	Email    string `json:"email" validate:"required,email"`
+	Password string `json:"password" validate:"required,min=6"`
+}
+
+type LoginUserDetails struct {
+	Username string `json:"username" validate:"required"`
+	Email    string `json:"email" validate:"required,email"`
+	Password string `json:"password" validate:"required,min=6"`
 }
