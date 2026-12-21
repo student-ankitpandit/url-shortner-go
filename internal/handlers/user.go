@@ -136,7 +136,6 @@ func LoginUser() gin.HandlerFunc {
 				Name:    "access_token",
 				Value:   tokenPair.AccessToken,
 				Path:    "/",
-				Domain: "localhost",
 				MaxAge:  86400,
 				Secure:  true,
 				HttpOnly: true,
@@ -147,7 +146,6 @@ func LoginUser() gin.HandlerFunc {
 				Name:    "refresh_token",
 				Value:   tokenPair.RefreshToken,
 				Path:    "/",
-				Domain: "localhost",
 				MaxAge:  604800,
 				Secure:  true,
 				HttpOnly: true,
@@ -158,7 +156,6 @@ func LoginUser() gin.HandlerFunc {
 				"_id": foundUser.ID, 
 				"username": foundUser.Username,
 				"email": foundUser.Email,
-				"access_token": tokenPair.AccessToken,
 			})
 		} else {
 			filter := bson.D{{Key: "email", Value: loginDetails.Email}}
@@ -190,7 +187,6 @@ func LoginUser() gin.HandlerFunc {
 				Name:    "access_token",
 				Value:   tokenPair.AccessToken,
 				Path:    "/",
-				Domain: "localhost",
 				MaxAge:  86400,
 				Secure:  true,
 				HttpOnly: true,
@@ -201,7 +197,6 @@ func LoginUser() gin.HandlerFunc {
 				Name:    "refresh_token",
 				Value:   tokenPair.RefreshToken,
 				Path:    "/",
-				Domain: "localhost",
 				MaxAge:  604800,
 				Secure:  true,
 				HttpOnly: true,
@@ -212,7 +207,6 @@ func LoginUser() gin.HandlerFunc {
 				"_id": foundUser.ID, 
 				"username": foundUser.Username,
 				"email": foundUser.Email,
-				"access_token": tokenPair.AccessToken,
 			})
 		}
 
@@ -247,7 +241,7 @@ func LogoutUser() gin.HandlerFunc {
 			MaxAge:   -1,
 			Secure:   true,
 			HttpOnly: true,
-			SameSite: http.SameSiteNoneMode,
+			SameSite: http.SameSiteLaxMode,
 		})
 
 		http.SetCookie(ctx.Writer, &http.Cookie{
@@ -257,7 +251,7 @@ func LogoutUser() gin.HandlerFunc {
 			MaxAge:   -1,
 			Secure:   true,
 			HttpOnly: true,
-			SameSite: http.SameSiteNoneMode,
+			SameSite: http.SameSiteLaxMode,
 		})
 		ctx.JSON(http.StatusOK, gin.H{"message": "Logged out successfully"})
 	}

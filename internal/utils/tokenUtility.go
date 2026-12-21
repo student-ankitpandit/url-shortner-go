@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -126,18 +125,15 @@ func RefreshAccessToken(refreshTokenString string) (*string, error) {
 }
 
 func GetAccessToken(ctx *gin.Context) (string, error) {
-	auth := ctx.GetHeader("Authorization")
-	
-	if auth == "" {
-		return "", errors.New("no authorization header")
+	token, err := ctx.Cookie("access_token")
+	if err != nil {
+		return "", errors.New("access token cookie is missing")
+	}
+	if token == "" {
+		return "", errors.New("access token is missing")
 	}
 
-	parts := strings.Fields(auth)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-	return "", errors.New("invalid authorization header")
-}
-
-	return parts[1], nil
+	return token, nil
 }
 
 func UpdateAllTokens(userId, accessToken string, refreshToken string, client *mongo.Client) (err error) {
