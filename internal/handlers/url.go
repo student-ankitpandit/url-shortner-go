@@ -26,13 +26,13 @@ var urlGroup singleflight.Group
 
 func GetUrls() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		userId, exists := ctx.Get("userId")
+		userIDValue, exists := ctx.Get("user_id")
 		if !exists {
 			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 			return
 		}
 
-		userID, ok := userId.(string)
+		userID, ok := userIDValue.(string)
 		if !ok {
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve user ID"})
 			return
@@ -66,13 +66,13 @@ func GetUrls() gin.HandlerFunc {
 
 func ShortendUrl() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		userId, exists := ctx.Get("userId")
+		userIDValue, exists := ctx.Get("user_id")
 		if !exists {
 			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 			return
 		}
 
-		userID, ok := userId.(string)
+		userID, ok := userIDValue.(string)
 		if !ok {
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve user ID"})
 			return
