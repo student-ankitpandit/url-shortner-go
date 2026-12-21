@@ -158,6 +158,7 @@ func LoginUser() gin.HandlerFunc {
 				"_id": foundUser.ID, 
 				"username": foundUser.Username,
 				"email": foundUser.Email,
+				"access_token": tokenPair.AccessToken,
 			})
 		} else {
 			filter := bson.D{{Key: "email", Value: loginDetails.Email}}
@@ -211,6 +212,7 @@ func LoginUser() gin.HandlerFunc {
 				"_id": foundUser.ID, 
 				"username": foundUser.Username,
 				"email": foundUser.Email,
+				"access_token": tokenPair.AccessToken,
 			})
 		}
 
