@@ -56,7 +56,7 @@ func RegisterUser() gin.HandlerFunc {
 		var tempUser model.User
 		err = userColl.FindOne(c, userFilter).Decode(&tempUser)
 
-		if err == nil {
+		if err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "User already exists", "details": err.Error()})
 		}
 
