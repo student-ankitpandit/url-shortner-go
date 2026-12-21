@@ -18,7 +18,7 @@ func InitConsumer() {
 	})
 }
 
-func ConsumerClicks(ctx context.Context) {
+func ConsumeClicks(ctx context.Context) {
 	for {
 		message, err := Reader.ReadMessage(ctx)
 		if err != nil {
