@@ -76,19 +76,6 @@ func main() {
 		Handler: router,
 	}
 
-	go func() {
-		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatal("Server failed to start!!")
-		}
-	}()
-
-	if err := kafka.Reader.Close(); err != nil {
-		log.Printf("Failed to close Kafka consumer: %v", err)
-	}
-	<-consumerDone
-
-	log.Println("Consumer shut down successfully.")
-
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(quit)
@@ -109,9 +96,14 @@ func main() {
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
-	
+
 	log.Println("Shutting down server...")
 	stopConsumer()
+	if err := kafka.Reader.Close(); err != nil {
+		log.Printf("Failed to close Kafka consumer: %v", err)
+	}
+	<-consumerDone
+	log.Println("Consumer shut down successfully.")
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("Server shutdown failed: %v", err)
