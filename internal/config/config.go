@@ -42,7 +42,7 @@ func LoadConfig() Config {
 
 	KafkaAddress := os.Getenv("KAFKA_ADDR")
 	if KafkaAddress == "" {
-		KafkaAddress = "loacalhost:9092"
+		KafkaAddress = "localhost:9092"
 	}
 
 	return Config{
