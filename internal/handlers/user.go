@@ -69,15 +69,17 @@ func RegisterUser() gin.HandlerFunc {
 			user.Email = registerUser.Email
 			user.Password = hashpassword
 			user.CreatedAt = time.Now()
-			user.URLs = []model.URL{}
 
-			result, err := userColl.InsertOne(c, user)
+			_, err := userColl.InsertOne(c, user)
 
 			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to check user existence", "details": err.Error()})
+				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to register user", "details": err.Error()})
 				return
 			}
-			ctx.JSON(http.StatusCreated, gin.H{"message": "User registered successfully", "user": result})
+			ctx.JSON(http.StatusCreated, gin.H{
+				"message": "User registered successfully",
+				"user":    user,
+			})
 		} else {
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Internal server error", "details": err.Error()})
 			return

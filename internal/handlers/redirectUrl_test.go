@@ -76,8 +76,6 @@ func TestRedirectHandler(t *testing.T) {
 		t.Fatal("MongoDB client is nil")
 	}
 
-	db.Client = client
-
 	defer client.Disconnect(context.Background())
 
 	redis.ConnectRedis()
