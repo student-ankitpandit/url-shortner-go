@@ -39,22 +39,22 @@ func GetUrls() gin.HandlerFunc {
 			return
 		}
 
-		var userCollection *mongo.Collection = db.OpenCollection(db.Client, "users")
-
 		requestCtx, cancel := context.WithTimeout(ctx.Request.Context(), 5*time.Second)
 		defer cancel()
 
-		userFilter := bson.D{{Key: "_id", Value: userID}}
-
-		var user model.User
-		err := userCollection.FindOne(requestCtx, userFilter).Decode(&user)
+		urlCollection := db.OpenCollection(db.Client, "urls")
+		cursor, err := urlCollection.Find(requestCtx, bson.D{{Key: "owner_id", Value: userID}})
 		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "User not found", "details": err.Error()})
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve URLs", "details": err.Error()})
 			return
 		}
+		defer cursor.Close(requestCtx)
 
 		var urls []model.URL
-		urls = user.URLs
+		if err := cursor.All(requestCtx, &urls); err != nil {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to decode URLs", "details": err.Error()})
+			return
+		}
 
 		if len(urls) == 0 {
 			ctx.JSON(http.StatusOK, gin.H{"message": "No URLs found for the user"})
@@ -149,44 +149,10 @@ func ShortendUrl() gin.HandlerFunc {
 		url.OwnerID = userID
 		url.CreatedAt = time.Now()
 
-		_, err = userCollection.UpdateOne(requestCtx,
-			bson.D{
-				{Key: "_id", Value: user.ID},
-				{Key: "urls", Value: nil},
-			},
-			bson.D{
-				{Key: "$set", Value: bson.D{
-					{Key: "urls", Value: bson.A{}},
-				}},
-			},
-		)
-		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to initialize the user's URL list", "details": err.Error()})
-			return
-		}
-
 		urlCollection := db.OpenCollection(db.Client, "urls")
 		_, err = urlCollection.InsertOne(requestCtx, url)
 		if err != nil {
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save the URL", "details": err.Error()})
-			return
-		}
-
-		updateResult, err := db.OpenCollection(db.Client, "users").UpdateOne(requestCtx, bson.D{
-			{Key: "_id", Value: userID},
-		}, bson.D{
-			{Key: "$push", Value: bson.D{
-				{Key: "urls", Value: url},
-			}},
-		})
-
-		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "The URL was saved, but failed to add it to the user's URL list", "details": err.Error()})
-			return
-		}
-
-		if updateResult.MatchedCount == 0 {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "The URL was saved, but the user record was not updated"})
 			return
 		}
 
@@ -260,11 +226,7 @@ func RedirectUrl() gin.HandlerFunc {
 		}
 
 		if err := RecordClick(shortcode); err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{
-				"error":   "Failed to record click",
-				"details": err.Error(),
-			})
-			return
+			log.Printf("Failed to record click for shortcode=%s: %v", shortcode, err)
 		}
 
 		ctx.Redirect(http.StatusFound, originalURL)
@@ -292,6 +254,15 @@ func RecordClick(shortcode string) error {
 	_, err = clicksColl.InsertOne(ctx, click)
 	if err != nil {
 		return fmt.Errorf("failed to insert click data: %w", err)
+	}
+
+	urlCollection := db.OpenCollection(db.Client, "urls")
+	if _, err := urlCollection.UpdateOne(
+		ctx,
+		bson.D{{Key: "shortened_url", Value: shortcode}},
+		bson.D{{Key: "$inc", Value: bson.D{{Key: "click_count", Value: 1}}}},
+	); err != nil {
+		log.Printf("failed to increment click_count for shortcode=%s: %v", shortcode, err)
 	}
 
 	kafkaCtx, kafkaCancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -10,22 +10,26 @@ import (
 )
 
 func CreateIndexes() {
-	indexModel := mongo.IndexModel{
-		Keys: bson.D{
-			{Key: "shortened_url", Value: 1},
+	indexModels := []mongo.IndexModel{
+		{
+			Keys: bson.D{
+				{Key: "shortened_url", Value: 1},
+			},
+			Options: options.Index().SetUnique(true),
 		},
-		Options: options.Index().SetUnique(true),
+		{
+			Keys: bson.D{
+				{Key: "owner_id", Value: 1},
+			},
+		},
 	}
 
-	client := ConnectToDB()
-	defer func() {
-		if err := client.Disconnect(context.Background()); err != nil {
-			log.Printf("Failed to disconnect from the database: %v", err)
-		}
-	}()
+	if Client == nil {
+		log.Fatal("Database client is not initialized")
+	}
 
-	urlCollection := OpenCollection(client, "urls")
-	_, err := urlCollection.Indexes().CreateOne(context.Background(), indexModel)
+	urlCollection := OpenCollection(Client, "urls")
+	_, err := urlCollection.Indexes().CreateMany(context.Background(), indexModels)
 
 	if err != nil {
 		log.Fatalf("Failed to create indices: %v", err)

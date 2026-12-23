@@ -31,8 +31,6 @@ func main() {
 
 	client := db.ConnectToDB()
 
-	db.Client = client
-
 	cfg := config.LoadConfig()
 
 	err = client.Ping(context.Background(), nil)
@@ -98,19 +96,22 @@ func main() {
 	defer shutdownCancel()
 
 	log.Println("Shutting down server...")
-	stopConsumer()
-	if err := kafka.Reader.Close(); err != nil {
-		log.Printf("Failed to close Kafka consumer: %v", err)
-	}
-	<-consumerDone
-	log.Println("Consumer shut down successfully.")
-
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("Server shutdown failed: %v", err)
 		if closeErr := server.Close(); closeErr != nil {
 			log.Printf("Server close failed: %v", closeErr)
 		}
 	}
-
 	log.Println("Server shut down successfully.")
+
+	if err := kafka.CloseProducer(); err != nil {
+		log.Printf("Failed to close Kafka producer: %v", err)
+	}
+
+	stopConsumer()
+	if err := kafka.Reader.Close(); err != nil {
+		log.Printf("Failed to close Kafka consumer: %v", err)
+	}
+	<-consumerDone
+	log.Println("Consumer shut down successfully.")
 }

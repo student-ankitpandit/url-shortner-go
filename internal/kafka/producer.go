@@ -35,3 +35,10 @@ func PublishClick(ctx context.Context, message []byte) error {
 		Value: message,
 	})
 }
+
+func CloseProducer() error {
+	if closer, ok := Producer.(interface{ Close() error }); ok {
+		return closer.Close()
+	}
+	return nil
+}

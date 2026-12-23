@@ -9,30 +9,30 @@ import (
 )
 
 
+var (
+	Client *mongo.Client
+	dbName string
+)
+
 func ConnectToDB() *mongo.Client {
 	cfg := config.LoadConfig()
-	
+	dbName = cfg.DatabaseName
+
 	clientOpts := options.Client().ApplyURI(cfg.DatabaseURL)
-	
+
 	client, err := mongo.Connect(clientOpts)
 	if err != nil {
 		log.Fatalf("Database can't be connected: %v", err)
 	}
-	
+
+	Client = client
 	return client
 }
 
-var Client *mongo.Client
-
 func OpenCollection(client *mongo.Client, collection string) *mongo.Collection {
-	cfg := config.LoadConfig()
-	
-	dbName := cfg.DatabaseName
-	
 	if dbName == "" {
 		log.Fatal("Database name is not set in the configuration")
 	}
 
-	coll := client.Database(dbName).Collection(collection)
-	return coll
+	return client.Database(dbName).Collection(collection)
 }
