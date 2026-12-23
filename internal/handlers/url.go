@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/big"
@@ -73,22 +74,36 @@ func ShortendUrl() gin.HandlerFunc {
 		}
 
 		userID, ok := userIDValue.(string)
-		if !ok {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve user ID"})
+		if !ok || userID == "" {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "User ID is invalid"})
 			return
 		}
 
-		var userCollection *mongo.Collection = db.OpenCollection(db.Client, "users")
+		var request struct {
+			URL string `json:"url" binding:"required,url"`
+		}
+		if err := ctx.ShouldBindJSON(&request); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{
+				"error":   `Invalid request body; provide a valid URL in the "url" field`,
+				"details": err.Error(),
+			})
+			return
+		}
 
 		requestCtx, cancel := context.WithTimeout(ctx.Request.Context(), 5*time.Second)
 		defer cancel()
 
+		userCollection := db.OpenCollection(db.Client, "users")
 		userFilter := bson.D{{Key: "_id", Value: userID}}
 
 		var user model.User
 		err := userCollection.FindOne(requestCtx, userFilter).Decode(&user)
 		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "User not found", "details": err.Error()})
+			if errors.Is(err, mongo.ErrNoDocuments) {
+				ctx.JSON(http.StatusNotFound, gin.H{"error": "User was not found"})
+				return
+			}
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to retrieve the user", "details": err.Error()})
 			return
 		}
 
@@ -120,29 +135,17 @@ func ShortendUrl() gin.HandlerFunc {
 		}
 
 		num := big.NewInt(counter.Sequence)
-		shortURL := num.Text(62)
+		shortCode := num.Text(62)
 
-		for len(shortURL) < 6 {
-			shortURL = "0" + shortURL
-		}
-
-		ctx.JSON(http.StatusOK, gin.H{"short_url": shortURL})
-
-		var longUrl struct {
-			URL string `json:"url"`
-		}
-
-		err = ctx.ShouldBindJSON(&longUrl)
-		if err != nil {
-			ctx.JSON(http.StatusBadRequest, gin.H{"error": "Invalid url payload", "detail": err.Error()})
-			return
+		for len(shortCode) < 6 {
+			shortCode = "0" + shortCode
 		}
 
 		url := &model.URL{}
 
 		url.ID = bson.NewObjectID().Hex()
-		url.OriginalURL = longUrl.URL
-		url.ShortenedUrl = shortURL
+		url.OriginalURL = request.URL
+		url.ShortenedUrl = shortCode
 		url.OwnerID = userID
 		url.CreatedAt = time.Now()
 
@@ -158,14 +161,14 @@ func ShortendUrl() gin.HandlerFunc {
 			},
 		)
 		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to initialize the user's url list", "details": err.Error()})
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to initialize the user's URL list", "details": err.Error()})
 			return
 		}
 
 		urlCollection := db.OpenCollection(db.Client, "urls")
 		_, err = urlCollection.InsertOne(requestCtx, url)
 		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to insert URL", "details": err.Error()})
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save the URL", "details": err.Error()})
 			return
 		}
 
@@ -178,16 +181,26 @@ func ShortendUrl() gin.HandlerFunc {
 		})
 
 		if err != nil {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update user's URL list", "details": err.Error()})
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "The URL was saved, but failed to add it to the user's URL list", "details": err.Error()})
 			return
 		}
 
 		if updateResult.MatchedCount == 0 {
-			ctx.JSON(http.StatusNotFound, gin.H{"error": "Url was create but the user not found"})
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "The URL was saved, but the user record was not updated"})
 			return
 		}
 
-		ctx.JSON(http.StatusCreated, gin.H{"message": "URL shortened successfully", "short_url": shortURL})
+		scheme := "http"
+		if ctx.Request.TLS != nil {
+			scheme = "https"
+		}
+		shortURL := fmt.Sprintf("%s://%s/redirect/%s", scheme, ctx.Request.Host, shortCode)
+
+		ctx.JSON(http.StatusCreated, gin.H{
+			"message":    "URL shortened successfully",
+			"short_url":  shortURL,
+			"short_code": shortCode,
+		})
 	}
 }
 
@@ -196,72 +209,65 @@ func RedirectUrl() gin.HandlerFunc {
 		shortcode := ctx.Param("shortcode")
 
 		key := "url:" + shortcode
-		redisGetCtx, redisGetCancel := context.WithTimeout(context.Background(), 5*time.Second)
-
-		cachedResult, err := appredis.RedisClient.Get(redisGetCtx, key).Result()
+		redisGetCtx, redisGetCancel := context.WithTimeout(ctx.Request.Context(), 5*time.Second)
 		defer redisGetCancel()
 
-		if err == nil {
-			log.Printf("Redis cache HIT: with shortcode=%s", shortcode)
-
-			err = RecordClick(shortcode)
-			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{
-					"error":   "Failed to record click",
-					"details": err.Error(),
-				})
-				return
-			}
-
-			ctx.Redirect(http.StatusFound, cachedResult)
+		originalURL, err := appredis.RedisClient.Get(redisGetCtx, key).Result()
+		if err != nil && !errors.Is(err, redisv9.Nil) {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to read URL from cache", "details": err.Error()})
 			return
-		} else if err == redisv9.Nil {
+		}
+
+		if errors.Is(err, redisv9.Nil) {
 			log.Printf("Redis cache MISS: shortcode=%s", shortcode)
-			_, err, _ := urlGroup.Do(shortcode, func() (interface{}, error) {
-				mongoCtx, mongoCancel := context.WithTimeout(context.Background(), 3*time.Second)
+			value, lookupErr, _ := urlGroup.Do(shortcode, func() (interface{}, error) {
+				mongoCtx, mongoCancel := context.WithTimeout(ctx.Request.Context(), 3*time.Second)
 				defer mongoCancel()
 				urlCollection := db.OpenCollection(db.Client, "urls")
 
-				filter := bson.D{{
-					Key: "shortened_url", Value: shortcode,
-				}}
+				filter := bson.D{{Key: "shortened_url", Value: shortcode}}
 
 				var url model.URL
-				err = urlCollection.FindOne(mongoCtx, filter).Decode(&url)
-
-				if err != nil {
-					ctx.JSON(http.StatusNotFound, gin.H{"error": "URL not found", "details": err.Error()})
+				if err := urlCollection.FindOne(mongoCtx, filter).Decode(&url); err != nil {
 					return nil, err
 				}
 
-				redisSetCtx, redisSetCancel := context.WithTimeout(context.Background(), 3*time.Second)
+				redisSetCtx, redisSetCancel := context.WithTimeout(ctx.Request.Context(), 3*time.Second)
 				defer redisSetCancel()
-				_, err := appredis.RedisClient.Set(redisSetCtx, key, url.OriginalURL, time.Hour).Result()
-				if err != nil {
-					ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to set key in redis", "details": err.Error()})
-					return nil, err
+				if err := appredis.RedisClient.Set(redisSetCtx, key, url.OriginalURL, time.Hour).Err(); err != nil {
+					return nil, fmt.Errorf("failed to cache URL: %w", err)
 				}
 
-				err = RecordClick(shortcode)
-				if err != nil {
-					ctx.JSON(http.StatusInternalServerError, gin.H{
-						"error":   "Failed to record click",
-						"details": err.Error(),
-					})
-					return nil, err
-				}
-
-				ctx.Redirect(http.StatusFound, url.OriginalURL)
 				return url.OriginalURL, nil
 			})
-			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "SingleFlight error", "details": err.Error()})
+			if lookupErr != nil {
+				if errors.Is(lookupErr, mongo.ErrNoDocuments) {
+					ctx.JSON(http.StatusNotFound, gin.H{"error": "Short URL not found"})
+					return
+				}
+				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve short URL", "details": lookupErr.Error()})
+				return
+			}
+
+			var ok bool
+			originalURL, ok = value.(string)
+			if !ok {
+				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to resolve short URL"})
 				return
 			}
 		} else {
-			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Redis internal error", "details": err.Error()})
+			log.Printf("Redis cache HIT: with shortcode=%s", shortcode)
+		}
+
+		if err := RecordClick(shortcode); err != nil {
+			ctx.JSON(http.StatusInternalServerError, gin.H{
+				"error":   "Failed to record click",
+				"details": err.Error(),
+			})
 			return
 		}
+
+		ctx.Redirect(http.StatusFound, originalURL)
 	}
 }
 
@@ -283,7 +289,7 @@ func RecordClick(shortcode string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	_, err = clicksColl.InsertOne(ctx, message)
+	_, err = clicksColl.InsertOne(ctx, click)
 	if err != nil {
 		return fmt.Errorf("failed to insert click data: %w", err)
 	}

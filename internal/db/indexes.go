@@ -12,7 +12,7 @@ import (
 func CreateIndexes() {
 	indexModel := mongo.IndexModel{
 		Keys: bson.D{
-			{Key: "short_code", Value: 1},
+			{Key: "shortened_url", Value: 1},
 		},
 		Options: options.Index().SetUnique(true),
 	}
