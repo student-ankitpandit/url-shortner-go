@@ -9,11 +9,19 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+	kafkago "github.com/segmentio/kafka-go"
 	"github.com/student-ankitpandit/url-shortner-go/internal/db"
+	"github.com/student-ankitpandit/url-shortner-go/internal/kafka"
 	"github.com/student-ankitpandit/url-shortner-go/internal/model"
 	"github.com/student-ankitpandit/url-shortner-go/internal/redis"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
+
+type noopProducer struct{}
+
+func (noopProducer) WriteMessages(context.Context, ...kafkago.Message) error {
+	return nil
+}
 
 func BenchmarkRedirectHandler(b *testing.B) {
 	gin.SetMode(gin.ReleaseMode)
@@ -27,7 +35,7 @@ func BenchmarkRedirectHandler(b *testing.B) {
 
 	err := redis.RedisClient.Set(
 		context.Background(),
-		"shortcode",
+		"url:000001",
 		"http://example.com",
 		0,
 	).Err()
@@ -35,6 +43,7 @@ func BenchmarkRedirectHandler(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	defer redis.RedisClient.Del(context.Background(), "url:000001")
 
 	b.ResetTimer()
 
@@ -44,18 +53,22 @@ func BenchmarkRedirectHandler(b *testing.B) {
 	router.ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusFound {
-		b.Fatalf("Expected status code %d, got %d", http.StatusFound, recorder.Code)
+		b.Fatalf("Expected status code %d, got %d: %s", http.StatusFound, recorder.Code, recorder.Body.String())
 	}
 }
 
 func TestRedirectHandler(t *testing.T) {
-	err := godotenv.Load("../.env")
+	err := godotenv.Load("../../.env")
 
 	if err != nil {
 		t.Fatal(err)
 	}
-	
+
 	gin.SetMode(gin.TestMode)
+
+	prevProducer := kafka.Producer
+	kafka.Producer = noopProducer{}
+	defer func() { kafka.Producer = prevProducer }()
 
 	client := db.ConnectToDB()
 
@@ -84,6 +97,7 @@ func TestRedirectHandler(t *testing.T) {
 	urlID := bson.NewObjectID().Hex()
 
 	urlCollection := db.OpenCollection(db.Client, "urls")
+	clicksCollection := db.OpenCollection(db.Client, "clicks")
 
 	url := &model.URL{
 		ID:           urlID,
@@ -99,6 +113,7 @@ func TestRedirectHandler(t *testing.T) {
 	}
 
 	defer urlCollection.DeleteOne(ctx, bson.D{{Key: "_id", Value: urlID}})
+	defer clicksCollection.DeleteMany(ctx, bson.D{{Key: "short_code", Value: shortcode}})
 	defer redis.RedisClient.Del(ctx, "url:"+shortcode)
 
 	req := httptest.NewRequest("GET", "/redirect/"+shortcode, nil)
@@ -107,6 +122,6 @@ func TestRedirectHandler(t *testing.T) {
 	router.ServeHTTP(recorder, req)
 
 	if recorder.Code != http.StatusFound {
-		t.Fatalf("expected status %d, got %d", http.StatusFound, recorder.Code)
+		t.Fatalf("expected status %d, got %d: %s", http.StatusFound, recorder.Code, recorder.Body.String())
 	}
 }
