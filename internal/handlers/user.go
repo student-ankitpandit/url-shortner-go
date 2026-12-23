@@ -58,6 +58,7 @@ func RegisterUser() gin.HandlerFunc {
 
 		if err == nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "User already exists"})
+			return
 		}
 
 		if err == mongo.ErrNoDocuments {
