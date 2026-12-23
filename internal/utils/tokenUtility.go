@@ -13,8 +13,21 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
-var ACCESS_SECRET []byte = []byte(os.Getenv("SECRET_ACCESS_KEY"))
-var REFRESH_SECRET []byte = []byte(os.Getenv("SECRET_REFRESH_KEY"))
+func accessSecret() ([]byte, error) {
+	secret := os.Getenv("SECRET_ACCESS_KEY")
+	if secret == "" {
+		return nil, errors.New("SECRET_ACCESS_KEY environment variable is not set")
+	}
+	return []byte(secret), nil
+}
+
+func refreshSecret() ([]byte, error) {
+	secret := os.Getenv("SECRET_REFRESH_KEY")
+	if secret == "" {
+		return nil, errors.New("SECRET_REFRESH_KEY environment variable is not set")
+	}
+	return []byte(secret), nil
+}
 
 type AccessClaims struct {
 	UserID string `json:"user_id"`
@@ -50,12 +63,20 @@ func GenerateTokenPair(userID string, email string) (*TokenPair, error) {
 		},
 	}
 
-	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims).SignedString(ACCESS_SECRET)
+	accessKey, err := accessSecret()
+	if err != nil {
+		return nil, err
+	}
+	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims).SignedString(accessKey)
 	if err != nil {
 		return nil, err
 	}
 
-	refreshToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims).SignedString(REFRESH_SECRET)
+	refreshKey, err := refreshSecret()
+	if err != nil {
+		return nil, err
+	}
+	refreshToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims).SignedString(refreshKey)
 
 	if err != nil {
 		return nil, err
@@ -75,7 +96,7 @@ func ValidateAccessToken(tokenString string) (*AccessClaims, error) {
 			return nil, errors.New("unexpected signing method")
 		}
 
-		return ACCESS_SECRET, nil
+		return accessSecret()
 	})
 
 	if err != nil {
@@ -96,7 +117,7 @@ func RefreshAccessToken(refreshTokenString string) (*string, error) {
 		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, errors.New("unexpected signing method")
 		}
-		return REFRESH_SECRET, nil
+		return refreshSecret()
 	}, 
 	)
 
@@ -116,7 +137,11 @@ func RefreshAccessToken(refreshTokenString string) (*string, error) {
 		},
 	}
 
-	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims).SignedString(ACCESS_SECRET)
+	accessKey, err := accessSecret()
+	if err != nil {
+		return nil, err
+	}
+	accessToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, accessClaims).SignedString(accessKey)
 	if err != nil {
 		return nil, err
 	}

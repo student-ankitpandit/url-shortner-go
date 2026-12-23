@@ -6,15 +6,15 @@ services:
       - redis
       - kafka
     ports:
-      - "8081:8081"
+      - "8001:8001"
     environment:
-      MONGODB_URI: mongodb://mongo:27017/
+      DATABASE_URL: mongodb://mongo:27017/
       DATABASE_NAME: URL-Shortener
-      PORT: 8081
-      REDIS_ADDR: redis:6379
+      PORT: 8001
+      REDIS_URL: redis:6379
       KAFKA_ADDR: kafka:9092
-      SECRET_ACCESS_KEY: abc123
-      SECRET_REFRESH_KEY: abcd123
+      SECRET_ACCESS_KEY: ${SECRET_ACCESS_KEY:?SECRET_ACCESS_KEY must be set}
+      SECRET_REFRESH_KEY: ${SECRET_REFRESH_KEY:?SECRET_REFRESH_KEY must be set}
 
   mongo:
     image: mongo:latest

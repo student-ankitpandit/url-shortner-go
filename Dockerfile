@@ -8,7 +8,7 @@ RUN go mod download
 
 COPY . .
 
-RUN go build -o url-shortener .
+RUN go build -o url-shortener ./cmd/api
 
 FROM alpine:latest
 
@@ -16,6 +16,6 @@ WORKDIR /app
 
 COPY --from=builder /app/url-shortener .
 
-EXPOSE 8081
+EXPOSE 8001
 
 CMD ["./url-shortener"]

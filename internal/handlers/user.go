@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -84,12 +85,15 @@ func RegisterUser() gin.HandlerFunc {
 	} 
 }
 
+func isSecureCookie(ctx *gin.Context) bool {
+	return ctx.Request.TLS != nil || os.Getenv("ENV") == "production"
+}
+
 func LoginUser() gin.HandlerFunc {
-		return func(ctx *gin.Context) {
+	return func(ctx *gin.Context) {
 		var loginDetails model.LoginUserDetails
 
-		err := ctx.ShouldBindJSON(&loginDetails)
-		if err != nil {
+		if err := ctx.ShouldBindJSON(&loginDetails); err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": "Invalid user data", "details": err.Error()})
 			return
 		}
@@ -99,119 +103,60 @@ func LoginUser() gin.HandlerFunc {
 			return
 		}
 
-		c, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		c, cancel := context.WithTimeout(ctx.Request.Context(), 3*time.Second)
 		defer cancel()
-		var userCollection *mongo.Collection = db.OpenCollection(db.Client, "users")
+		userCollection := db.OpenCollection(db.Client, "users")
 
 		var foundUser model.User
-
-		if loginDetails.Email != "" {
-			filter := bson.D{{Key: "email", Value: loginDetails.Email}}
-			err := userCollection.FindOne(c, filter).Decode(&foundUser)
-			if err != nil {
-				ctx.JSON(http.StatusNotFound, gin.H{"error": "User not found", "details": err.Error()})
-				return
-			}
-
-			err = bcrypt.CompareHashAndPassword([]byte(foundUser.Password), []byte(loginDetails.Password))
-			if err != nil {
-				ctx.JSON(http.StatusNotFound, gin.H{"error": "User not found", "details": err.Error()})
-				return
-			}
-
-			tokenPair, err := utils.GenerateTokenPair(foundUser.ID, foundUser.Email)
-
-			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate tokens"})
-				return
-			}
-
-			err = utils.UpdateAllTokens(foundUser.ID, tokenPair.AccessToken, tokenPair.RefreshToken, db.Client)
-
-			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update tokens"})
-				return
-			}
-
-			http.SetCookie(ctx.Writer, &http.Cookie{
-				Name:    "access_token",
-				Value:   tokenPair.AccessToken,
-				Path:    "/",
-				MaxAge:  86400,
-				Secure:  true,
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-			})
-
-			http.SetCookie(ctx.Writer, &http.Cookie{
-				Name:    "refresh_token",
-				Value:   tokenPair.RefreshToken,
-				Path:    "/",
-				MaxAge:  604800,
-				Secure:  true,
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-			})
-
-			ctx.JSON(http.StatusCreated, gin.H{
-				"_id": foundUser.ID, 
-				"username": foundUser.Username,
-				"email": foundUser.Email,
-			})
-		} else {
-			filter := bson.D{{Key: "email", Value: loginDetails.Email}}
-			err := userCollection.FindOne(c, filter).Decode(&foundUser)
-			if err != nil {
-				ctx.JSON(http.StatusNotFound, gin.H{"error": "User not found", "details": err.Error()})
-				return
-			}
-
-			err = bcrypt.CompareHashAndPassword([]byte(foundUser.Password), []byte(loginDetails.Password))
-			if err != nil {
-				ctx.JSON(http.StatusNotFound, gin.H{"error": "User not found", "details": err.Error()})
-				return
-			}
-
-			tokenPair, err := utils.GenerateTokenPair(foundUser.ID, foundUser.Email)
-			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate tokens"})
-				return
-			}
-
-			err = utils.UpdateAllTokens(foundUser.ID, tokenPair.AccessToken, tokenPair.RefreshToken, db.Client)
-			if err != nil {
-				ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update tokens"})
-				return
-			}
-
-			http.SetCookie(ctx.Writer, &http.Cookie{
-				Name:    "access_token",
-				Value:   tokenPair.AccessToken,
-				Path:    "/",
-				MaxAge:  86400,
-				Secure:  true,
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-			})
-
-			http.SetCookie(ctx.Writer, &http.Cookie{
-				Name:    "refresh_token",
-				Value:   tokenPair.RefreshToken,
-				Path:    "/",
-				MaxAge:  604800,
-				Secure:  true,
-				HttpOnly: true,
-				SameSite: http.SameSiteLaxMode,
-			})
-
-			ctx.JSON(http.StatusCreated, gin.H{
-				"_id": foundUser.ID, 
-				"username": foundUser.Username,
-				"email": foundUser.Email,
-			})
+		filter := bson.D{{Key: "email", Value: loginDetails.Email}}
+		if err := userCollection.FindOne(c, filter).Decode(&foundUser); err != nil {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			return
 		}
 
-		ctx.JSON(http.StatusOK, gin.H{"message": "User logged in successfully"})
+		if err := bcrypt.CompareHashAndPassword([]byte(foundUser.Password), []byte(loginDetails.Password)); err != nil {
+			ctx.JSON(http.StatusUnauthorized, gin.H{"error": "Invalid email or password"})
+			return
+		}
+
+		tokenPair, err := utils.GenerateTokenPair(foundUser.ID, foundUser.Email)
+		if err != nil {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate tokens", "details": err.Error()})
+			return
+		}
+
+		if err := utils.UpdateAllTokens(foundUser.ID, tokenPair.AccessToken, tokenPair.RefreshToken, db.Client); err != nil {
+			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update tokens"})
+			return
+		}
+
+		secure := isSecureCookie(ctx)
+
+		http.SetCookie(ctx.Writer, &http.Cookie{
+			Name:     "access_token",
+			Value:    tokenPair.AccessToken,
+			Path:     "/",
+			MaxAge:   86400,
+			Secure:   secure,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+
+		http.SetCookie(ctx.Writer, &http.Cookie{
+			Name:     "refresh_token",
+			Value:    tokenPair.RefreshToken,
+			Path:     "/",
+			MaxAge:   604800,
+			Secure:   secure,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+		})
+
+		ctx.JSON(http.StatusOK, gin.H{
+			"_id":      foundUser.ID,
+			"username": foundUser.Username,
+			"email":    foundUser.Email,
+		})
 	}
 }
 
@@ -228,19 +173,21 @@ func LogoutUser() gin.HandlerFunc {
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Invalid user session"})
 			return
 		}
-		
+
 		err := utils.UpdateAllTokens(userID, "", "", db.Client)
 		if err != nil {
 			ctx.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to update tokens"})
 			return
 		}
 
+		secure := isSecureCookie(ctx)
+
 		http.SetCookie(ctx.Writer, &http.Cookie{
 			Name:     "access_token",
 			Value:    "",
 			Path:     "/",
 			MaxAge:   -1,
-			Secure:   true,
+			Secure:   secure,
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode,
 		})
@@ -250,7 +197,7 @@ func LogoutUser() gin.HandlerFunc {
 			Value:    "",
 			Path:     "/",
 			MaxAge:   -1,
-			Secure:   true,
+			Secure:   secure,
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode,
 		})
